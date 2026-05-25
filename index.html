@@ -1,0 +1,951 @@
+```html
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Savaşları - 2 Kişilik, Bot & QR Kod</title>
+    <!-- Tailwind CSS, FontAwesome ve QR Kütüphaneleri -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+    <!-- QR Kod Üretici ve Okuyucu kütüphaneleri -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        body {
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            overflow: hidden;
+            background-color: #0d0e15;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .touch-btn {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Neon Efektleri */
+        .neon-shadow-blue {
+            box-shadow: 0 0 15px rgba(0, 191, 255, 0.6);
+        }
+        .neon-shadow-red {
+            box-shadow: 0 0 15px rgba(255, 65, 54, 0.6);
+        }
+        .neon-text-blue {
+            text-shadow: 0 0 8px rgba(0, 191, 255, 0.8);
+        }
+        .neon-text-red {
+            text-shadow: 0 0 8px rgba(255, 65, 54, 0.8);
+        }
+        .rotate-180 {
+            transform: rotate(180deg);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col justify-between items-center text-white select-none">
+
+    <!-- SES SENTEZLEYİCİ -->
+    <script>
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new AudioCtx();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'laser') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.15);
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.15);
+                } else if (type === 'explosion') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(10, audioCtx.currentTime + 0.4);
+                    gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.4);
+                } else if (type === 'hit') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.1);
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.1);
+                } else if (type === 'powerup') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.3);
+                    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.3);
+                }
+            } catch (e) {
+                console.log("Ses çalınamadı", e);
+            }
+        }
+    </script>
+
+    <!-- BİLDİRİM MASAJ KUTUSU -->
+    <div id="toast-message" class="hidden fixed top-6 z-50 bg-slate-900 border border-indigo-500 text-indigo-300 px-4 py-2 rounded-xl shadow-lg text-sm font-semibold transition-all"></div>
+
+    <script>
+        function showToast(msg) {
+            const toast = document.getElementById('toast-message');
+            toast.innerText = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+    </script>
+
+    <!-- GİRİŞ & MENÜ EKRANI -->
+    <div id="start-screen" class="absolute inset-0 bg-slate-950 flex flex-col justify-center items-center z-40 p-4 text-center overflow-y-auto">
+        <h1 class="text-4xl md:text-5xl font-extrabold mb-1 tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-red-500">
+            NEON SAVAŞLARI
+        </h1>
+        <p class="text-[10px] text-slate-400 mb-6 uppercase tracking-wider">Uzay Gemisi Düellosu</p>
+
+        <!-- Mod Seçim Bölümü -->
+        <div class="space-y-4 max-w-sm w-full bg-slate-900/80 p-5 rounded-2xl border border-slate-800 backdrop-blur-md mb-4">
+            <h2 class="text-sm font-bold text-slate-300 tracking-wider">1. OYUN MODUNU SEÇİN</h2>
+            
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="setMode('2player')" id="btn-mode-2p" class="p-3 rounded-xl border-2 border-cyan-500 bg-cyan-950/20 text-xs font-bold transition-all active:scale-95">
+                    <i class="fas fa-users text-lg mb-1 block text-cyan-400"></i>
+                    Tek Telefonda<br>2 Kişi
+                </button>
+                <button onclick="setMode('vsbot')" id="btn-mode-bot" class="p-3 rounded-xl border border-slate-700 bg-slate-800/40 text-xs font-bold transition-all active:scale-95 text-slate-400">
+                    <i class="fas fa-robot text-lg mb-1 block text-slate-400"></i>
+                    Yapay Zekaya<br>Karşı (Bot)
+                </button>
+            </div>
+
+            <button onclick="startGame()" class="w-full mt-2 py-3 bg-gradient-to-r from-cyan-500 to-red-500 text-slate-950 font-extrabold text-base rounded-xl shadow-lg active:scale-95 transition-all">
+                SAVAŞI BAŞLAT!
+            </button>
+        </div>
+
+        <!-- QR Kod Seçim Bölümü -->
+        <div class="space-y-3 max-w-sm w-full bg-slate-900/80 p-4 rounded-2xl border border-slate-800 backdrop-blur-md">
+            <h2 class="text-xs font-bold text-slate-400 tracking-wider">2. QR KOD SEÇENEKLERİ</h2>
+            
+            <div class="grid grid-cols-2 gap-2 text-xs">
+                <button onclick="generateQRCode()" class="py-2.5 bg-indigo-950/50 border border-indigo-500/50 text-indigo-300 rounded-lg font-bold flex flex-col items-center justify-center gap-1 active:scale-95 transition-all">
+                    <i class="fas fa-qrcode text-base"></i>
+                    QR Kod Üret
+                </button>
+                <button onclick="startQRScanner()" class="py-2.5 bg-emerald-950/50 border border-emerald-500/50 text-emerald-300 rounded-lg font-bold flex flex-col items-center justify-center gap-1 active:scale-95 transition-all">
+                    <i class="fas fa-camera text-base"></i>
+                    QR Kod Oku
+                </button>
+            </div>
+        </div>
+
+        <p class="mt-4 text-slate-600 text-[9px]">Cihazınızı dikey tutarak karşılıklı oynayınız.</p>
+    </div>
+
+    <!-- QR GENERATOR DIALOG -->
+    <div id="qr-gen-modal" class="hidden absolute inset-0 bg-slate-950/95 flex flex-col justify-center items-center z-50 p-6 text-center">
+        <div class="bg-slate-900 p-6 rounded-2xl border border-indigo-500/50 max-w-xs w-full flex flex-col items-center">
+            <h3 class="text-base font-bold mb-2 text-indigo-400">Arkadaşınla Paylaş!</h3>
+            <p class="text-[10px] text-slate-400 mb-4">Yanındaki kişi bu QR kodu kamerasıyla taratıp oyuna kendi telefonundan anında katılabilir.</p>
+            
+            <div id="qrcode-area" class="bg-white p-3 rounded-xl mb-4"></div>
+
+            <button onclick="closeQRGen()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold rounded-lg transition-all active:scale-95">
+                Kapat
+            </button>
+        </div>
+    </div>
+
+    <!-- QR CAMERA SCANNER DIALOG -->
+    <div id="qr-scan-modal" class="hidden absolute inset-0 bg-slate-950/95 flex flex-col justify-center items-center z-50 p-4 text-center">
+        <div class="bg-slate-900 p-4 rounded-2xl border border-emerald-500/50 max-w-sm w-full flex flex-col items-center">
+            <h3 class="text-base font-bold mb-1 text-emerald-400">QR Kodunu Tara</h3>
+            <p class="text-[10px] text-slate-400 mb-3">Kamerayı diğer telefondaki QR koda doğrultun.</p>
+            
+            <!-- Video tarama penceresi -->
+            <div id="scanner-view" class="w-full aspect-square bg-black rounded-xl overflow-hidden mb-4 relative"></div>
+
+            <button onclick="stopQRScanner()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold rounded-lg transition-all active:scale-95">
+                Kamerayı Kapat
+            </button>
+        </div>
+    </div>
+
+    <!-- OYUN BİTTİ EKRANI -->
+    <div id="gameover-screen" class="hidden absolute inset-0 bg-slate-950/95 flex flex-col justify-center items-center z-50 p-6 text-center">
+        <div id="winner-box" class="p-8 rounded-2xl border max-w-sm w-full">
+            <h2 id="winner-text" class="text-3xl font-extrabold mb-4">OYUNCU KAZANDI!</h2>
+            <p id="winner-subtext" class="text-sm text-slate-400 mb-6">Karşı rakibini darmadağın etti.</p>
+            <button onclick="restartGame()" class="w-full py-3 bg-white text-slate-950 font-bold rounded-xl active:scale-95 transition-all">
+                Yeniden Oyna
+            </button>
+        </div>
+    </div>
+
+    <!-- ÜST OYUNCU KONTROL PANELİ (Kırmızı - 180 derece dönük) -->
+    <div id="p2-control-panel" class="w-full h-1/4 bg-slate-950/80 border-b border-red-900/30 flex flex-col justify-between p-3 rotate-180">
+        <!-- Oyuncu Bilgileri -->
+        <div class="flex justify-between items-center w-full">
+            <div class="flex flex-col items-start">
+                <span id="p2-label" class="text-xs font-bold text-red-500 neon-text-red">KIRMIZI OYUNCU</span>
+                <div class="flex gap-1 mt-1" id="p2-hearts">
+                    <i class="fas fa-heart text-red-500 text-xs"></i>
+                    <i class="fas fa-heart text-red-500 text-xs"></i>
+                    <i class="fas fa-heart text-red-500 text-xs"></i>
+                </div>
+            </div>
+            <div class="text-right">
+                <div class="text-[10px] text-slate-400">SKOR</div>
+                <div class="text-xl font-bold text-red-500" id="p2-score">0</div>
+            </div>
+        </div>
+
+        <!-- Kontrol Butonları (Bot modunda gizlenir veya inaktif olur) -->
+        <div id="p2-action-buttons" class="flex justify-between items-center w-full gap-4 mt-2">
+            <!-- Sol: Yön Çevirme -->
+            <div class="flex gap-2">
+                <button id="p2-btn-left" class="touch-btn w-14 h-14 bg-red-950/40 active:bg-red-900/80 border border-red-500/50 rounded-2xl flex items-center justify-center text-red-400 active:scale-90 transition-all neon-shadow-red">
+                    <i class="fas fa-undo text-xl"></i>
+                </button>
+                <button id="p2-btn-right" class="touch-btn w-14 h-14 bg-red-950/40 active:bg-red-900/80 border border-red-500/50 rounded-2xl flex items-center justify-center text-red-400 active:scale-90 transition-all neon-shadow-red">
+                    <i class="fas fa-redo text-xl"></i>
+                </button>
+            </div>
+            <!-- Sağ: Gaz ve Ateş -->
+            <div class="flex gap-2">
+                <button id="p2-btn-shoot" class="touch-btn w-16 h-14 bg-red-600 active:bg-red-500 border border-red-400 rounded-2xl flex items-center justify-center text-slate-950 font-bold active:scale-90 transition-all">
+                    <i class="fas fa-crosshairs text-xl"></i>
+                </button>
+                <button id="p2-btn-thrust" class="touch-btn w-14 h-14 bg-red-950/40 active:bg-red-900/80 border border-red-500/50 rounded-2xl flex items-center justify-center text-red-400 active:scale-90 transition-all neon-shadow-red">
+                    <i class="fas fa-rocket text-xl"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ORTAK OYUN ALANI (Ortadaki Canvas) -->
+    <div class="relative w-full flex-grow bg-slate-900 overflow-hidden">
+        <canvas id="gameCanvas" class="w-full h-full block"></canvas>
+        
+        <div class="absolute inset-0 pointer-events-none flex items-center justify-center">
+            <div class="w-full border-t border-dashed border-slate-700/50"></div>
+        </div>
+    </div>
+
+    <!-- ALT OYUNCU KONTROL PANELİ (Düz - Mavi) -->
+    <div class="w-full h-1/4 bg-slate-950/80 border-t border-cyan-900/30 flex flex-col justify-between p-3">
+        <!-- Kontrol Butonları -->
+        <div class="flex justify-between items-center w-full gap-4 mb-2">
+            <!-- Sol: Yön Çevirme -->
+            <div class="flex gap-2">
+                <button id="p1-btn-left" class="touch-btn w-14 h-14 bg-cyan-950/40 active:bg-cyan-900/80 border border-cyan-500/50 rounded-2xl flex items-center justify-center text-cyan-400 active:scale-90 transition-all neon-shadow-blue">
+                    <i class="fas fa-undo text-xl"></i>
+                </button>
+                <button id="p1-btn-right" class="touch-btn w-14 h-14 bg-cyan-950/40 active:bg-cyan-900/80 border border-cyan-500/50 rounded-2xl flex items-center justify-center text-cyan-400 active:scale-90 transition-all neon-shadow-blue">
+                    <i class="fas fa-redo text-xl"></i>
+                </button>
+            </div>
+            <!-- Sağ: Gaz ve Ateş -->
+            <div class="flex gap-2">
+                <button id="p1-btn-shoot" class="touch-btn w-16 h-14 bg-cyan-500 active:bg-cyan-400 border border-cyan-300 rounded-2xl flex items-center justify-center text-slate-950 font-bold active:scale-90 transition-all">
+                    <i class="fas fa-crosshairs text-xl"></i>
+                </button>
+                <button id="p1-btn-thrust" class="touch-btn w-14 h-14 bg-cyan-950/40 active:bg-cyan-900/80 border border-cyan-500/50 rounded-2xl flex items-center justify-center text-cyan-400 active:scale-90 transition-all neon-shadow-blue">
+                    <i class="fas fa-rocket text-xl"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Oyuncu Bilgileri -->
+        <div class="flex justify-between items-center w-full">
+            <div class="flex flex-col items-start">
+                <span class="text-xs font-bold text-cyan-400 neon-text-blue">MAVİ OYUNCU (SİZ)</span>
+                <div class="flex gap-1 mt-1" id="p1-hearts">
+                    <i class="fas fa-heart text-cyan-400 text-xs"></i>
+                    <i class="fas fa-heart text-cyan-400 text-xs"></i>
+                    <i class="fas fa-heart text-cyan-400 text-xs"></i>
+                </div>
+            </div>
+            <div class="text-right">
+                <div class="text-[10px] text-slate-400">SKOR</div>
+                <div class="text-xl font-bold text-cyan-400" id="p1-score">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OYUN FİZİĞİ, YAPAY ZEKA VE SİSTEM KODLARI -->
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Canvas Boyutlandırması
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Oyun Modu Değişkeni ('2player' veya 'vsbot')
+        let gameMode = '2player';
+        let gameRunning = false;
+        let p1Score = 0;
+        let p2Score = 0;
+
+        // Kontrol Girişleri
+        const inputs = {
+            p1: { left: false, right: false, thrust: false, shoot: false, lastShoot: 0 },
+            p2: { left: false, right: false, thrust: false, shoot: false, lastShoot: 0 }
+        };
+
+        // Gemi Sınıfı
+        class Ship {
+            constructor(x, y, color, angle, id) {
+                this.id = id;
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.angle = angle; 
+                this.vx = 0;
+                this.vy = 0;
+                this.radius = 18;
+                this.maxHp = 3;
+                this.hp = 3;
+                this.shield = 0; 
+                this.tripleShot = 0; 
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                // Kalkan Görseli
+                if (this.shield > 0) {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.radius + 8, 0, Math.PI * 2);
+                    ctx.strokeStyle = this.color === 'blue' ? '#38bdf8' : '#ef4444';
+                    ctx.lineWidth = 2;
+                    ctx.shadowColor = this.color === 'blue' ? '#38bdf8' : '#ef4444';
+                    ctx.shadowBlur = 10;
+                    ctx.stroke();
+                }
+
+                // Gemi Çizimi (Neon Savaşçı)
+                ctx.beginPath();
+                ctx.moveTo(this.radius, 0);
+                ctx.lineTo(-this.radius, -this.radius * 0.8);
+                ctx.lineTo(-this.radius * 0.5, 0);
+                ctx.lineTo(-this.radius, this.radius * 0.8);
+                ctx.closePath();
+
+                ctx.fillStyle = '#0f172a';
+                ctx.fill();
+                ctx.strokeStyle = this.color === 'blue' ? '#00bfff' : '#ff4136';
+                ctx.lineWidth = 3;
+                ctx.shadowColor = this.strokeStyle;
+                ctx.shadowBlur = 8;
+                ctx.stroke();
+
+                // Kokpit Bölgesi
+                ctx.beginPath();
+                ctx.arc(2, 0, 4, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Sürtünme kuvveti (Doğal yavaşlama)
+                this.vx *= 0.96;
+                this.vy *= 0.96;
+
+                // Ekran Sınırları Çarpışma Kontrolü
+                if (this.x < this.radius) { this.x = this.radius; this.vx *= -0.5; }
+                if (this.x > canvas.width - this.radius) { this.x = canvas.width - this.radius; this.vx *= -0.5; }
+                if (this.y < this.radius) { this.y = this.radius; this.vy *= -0.5; }
+                if (this.y > canvas.height - this.radius) { this.y = canvas.height - this.radius; this.vy *= -0.5; }
+
+                if (this.shield > 0) this.shield--;
+                if (this.tripleShot > 0) this.tripleShot--;
+            }
+
+            takeDamage() {
+                if (this.shield > 0) return false; 
+                this.hp--;
+                playSound('hit');
+                createExplosion(this.x, this.y, this.color, 10);
+                updateHearts(this.id, this.hp);
+                if (this.hp <= 0) {
+                    playSound('explosion');
+                    createExplosion(this.x, this.y, this.color, 35);
+                    return true; 
+                }
+                return false;
+            }
+        }
+
+        // Mermi Sınıfı
+        class Bullet {
+            constructor(x, y, angle, color, ownerId) {
+                this.x = x;
+                this.y = y;
+                this.vx = Math.cos(angle) * 7;
+                this.vy = Math.sin(angle) * 7;
+                this.radius = 4;
+                this.color = color;
+                this.ownerId = ownerId;
+                this.life = 120; 
+            }
+
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color === 'blue' ? '#00bfff' : '#ff4136';
+                ctx.shadowColor = ctx.fillStyle;
+                ctx.shadowBlur = 10;
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+            }
+        }
+
+        // Güçlendirici Sınıfı
+        class PowerUp {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type; // 'shield', 'triple', 'heal'
+                this.radius = 14;
+                this.angle = 0;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                
+                let color = '#fbbf24';
+                let icon = '⚡';
+                if (this.type === 'shield') { color = '#38bdf8'; icon = '🛡️'; }
+                if (this.type === 'heal') { color = '#10b981'; icon = '❤️'; }
+                if (this.type === 'triple') { color = '#ec4899'; icon = '🔥'; }
+
+                ctx.fillStyle = '#1e293b';
+                ctx.fill();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 8;
+                ctx.stroke();
+
+                ctx.fillStyle = '#fff';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(icon, 0, 0);
+
+                ctx.restore();
+                this.angle += 0.02;
+            }
+        }
+
+        // Efekt Parçacıkları (Patlamalar)
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color === 'blue' ? '#00bfff' : (color === 'red' ? '#ff4136' : '#fbbf24');
+                this.vx = (Math.random() - 0.5) * 6;
+                this.vy = (Math.random() - 0.5) * 6;
+                this.radius = Math.random() * 3 + 1;
+                this.life = Math.random() * 30 + 10;
+                this.maxLife = this.life;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = this.life / this.maxLife;
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life--;
+            }
+        }
+
+        // Oyun Elemanları Listesi
+        let p1, p2;
+        let bullets = [];
+        let powerups = [];
+        let particles = [];
+        let powerupTimer = 0;
+
+        function initGameObjects() {
+            p1 = new Ship(canvas.width / 2, canvas.height - 60, 'blue', -Math.PI / 2, 1);
+            p2 = new Ship(canvas.width / 2, 60, 'red', Math.PI / 2, 2);
+            bullets = [];
+            powerups = [];
+            particles = [];
+            powerupTimer = 0;
+            
+            updateHearts(1, p1.hp);
+            updateHearts(2, p2.hp);
+        }
+
+        function createExplosion(x, y, color, count = 15) {
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle(x, y, color));
+            }
+        }
+
+        function spawnPowerUp() {
+            const types = ['shield', 'triple', 'heal'];
+            const randType = types[Math.floor(Math.random() * types.length)];
+            const rx = Math.random() * (canvas.width - 60) + 30;
+            const ry = Math.random() * (canvas.height * 0.4) + (canvas.height * 0.3);
+            powerups.push(new PowerUp(rx, ry, randType));
+            playSound('powerup');
+        }
+
+        function updateHearts(playerId, hp) {
+            const container = document.getElementById(`p${playerId}-hearts`);
+            container.innerHTML = '';
+            const colorClass = playerId === 1 ? 'text-cyan-400' : 'text-red-500';
+            for (let i = 0; i < 3; i++) {
+                if (i < hp) {
+                    container.innerHTML += `<i class="fas fa-heart ${colorClass} text-xs"></i>`;
+                } else {
+                    container.innerHTML += `<i class="far fa-heart text-slate-600 text-xs"></i>`;
+                }
+            }
+        }
+
+        function fireBullet(ship) {
+            const now = Date.now();
+            const inputState = ship.id === 1 ? inputs.p1 : inputs.p2;
+            
+            if (now - inputState.lastShoot < 300) return; 
+            inputState.lastShoot = now;
+
+            playSound('laser');
+
+            if (ship.tripleShot > 0) {
+                bullets.push(new Bullet(ship.x, ship.y, ship.angle, ship.color, ship.id));
+                bullets.push(new Bullet(ship.x, ship.y, ship.angle - 0.25, ship.color, ship.id));
+                bullets.push(new Bullet(ship.x, ship.y, ship.angle + 0.25, ship.color, ship.id));
+            } else {
+                bullets.push(new Bullet(ship.x, ship.y, ship.angle, ship.color, ship.id));
+            }
+        }
+
+        // YAPAY ZEKA (BOT) KONTROLÜ
+        function updateBotAI() {
+            if (gameMode !== 'vsbot') return;
+
+            // Yapay zeka hedefi: P1 gemisi
+            const dx = p1.x - p2.x;
+            const dy = p1.y - p2.y;
+            const targetAngle = Math.atan2(dy, dx);
+
+            // Yumuşak yön açısı ayarı
+            let angleDiff = targetAngle - p2.angle;
+            while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+            while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+
+            if (Math.abs(angleDiff) > 0.05) {
+                p2.angle += Math.sign(angleDiff) * 0.05;
+            }
+
+            // Gemi ile hedefin mesafesine göre gaza basma
+            const dist = Math.hypot(dx, dy);
+            if (dist > 160 && Math.random() < 0.2) {
+                p2.vx += Math.cos(p2.angle) * 0.16;
+                p2.vy += Math.sin(p2.angle) * 0.16;
+                if (Math.random() < 0.3) {
+                    particles.push(new Particle(p2.x - Math.cos(p2.angle)*15, p2.y - Math.sin(p2.angle)*15, 'red'));
+                }
+            }
+
+            // Doğrultu uyuşuyorsa ateş etme kararı
+            if (Math.abs(angleDiff) < 0.4 && Math.random() < 0.08) {
+                fireBullet(p2);
+            }
+
+            // Güçlendirici kapma önceliği (Eğer yakında bir güçlendirici varsa ona yönel)
+            if (powerups.length > 0) {
+                const nearestPu = powerups[0];
+                const pD = Math.hypot(nearestPu.x - p2.x, nearestPu.y - p2.y);
+                if (pD < 180) {
+                    const puAngle = Math.atan2(nearestPu.y - p2.y, nearestPu.x - p2.x);
+                    let puAngleDiff = puAngle - p2.angle;
+                    while (puAngleDiff < -Math.PI) puAngleDiff += Math.PI * 2;
+                    while (puAngleDiff > Math.PI) puAngleDiff -= Math.PI * 2;
+                    p2.angle += Math.sign(puAngleDiff) * 0.04;
+                    p2.vx += Math.cos(p2.angle) * 0.12;
+                    p2.vy += Math.sin(p2.angle) * 0.12;
+                }
+            }
+        }
+
+        // Dokunmatik Kontrolleri Tanımlama
+        function setupTouchControls() {
+            const touchMappings = [
+                { id: 'p1-btn-left', player: 'p1', action: 'left' },
+                { id: 'p1-btn-right', player: 'p1', action: 'right' },
+                { id: 'p1-btn-thrust', player: 'p1', action: 'thrust' },
+                { id: 'p1-btn-shoot', player: 'p1', action: 'shoot' },
+                
+                { id: 'p2-btn-left', player: 'p2', action: 'left' },
+                { id: 'p2-btn-right', player: 'p2', action: 'right' },
+                { id: 'p2-btn-thrust', player: 'p2', action: 'thrust' },
+                { id: 'p2-btn-shoot', player: 'p2', action: 'shoot' },
+            ];
+
+            touchMappings.forEach(map => {
+                const btn = document.getElementById(map.id);
+                if (!btn) return;
+
+                const startHandler = (e) => {
+                    e.preventDefault();
+                    initAudio(); 
+                    if (gameMode === 'vsbot' && map.player === 'p2') return; // Bot modunda P2 tuşları inaktif
+                    inputs[map.player][map.action] = true;
+                };
+
+                const endHandler = (e) => {
+                    e.preventDefault();
+                    if (gameMode === 'vsbot' && map.player === 'p2') return;
+                    inputs[map.player][map.action] = false;
+                };
+
+                btn.addEventListener('touchstart', startHandler, { passive: false });
+                btn.addEventListener('touchend', endHandler, { passive: false });
+                btn.addEventListener('touchcancel', endHandler, { passive: false });
+
+                btn.addEventListener('mousedown', startHandler);
+                btn.addEventListener('mouseup', endHandler);
+                btn.addEventListener('mouseleave', endHandler);
+            });
+        }
+
+        function checkCollision(c1, c2) {
+            const dx = c1.x - c2.x;
+            const dy = c1.y - c2.y;
+            return Math.sqrt(dx * dx + dy * dy) < c1.radius + c2.radius;
+        }
+
+        // Oyun Döngüsü
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.fillStyle = 'rgba(13, 14, 21, 0.4)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            powerupTimer++;
+            if (powerupTimer > 420) { 
+                if (powerups.length < 2) spawnPowerUp();
+                powerupTimer = 0;
+            }
+
+            // Oyuncu 1 Giriş Kontrolleri
+            if (inputs.p1.left) p1.angle -= 0.05;
+            if (inputs.p1.right) p1.angle += 0.05;
+            if (inputs.p1.thrust) {
+                p1.vx += Math.cos(p1.angle) * 0.15;
+                p1.vy += Math.sin(p1.angle) * 0.15;
+                if (Math.random() < 0.4) {
+                    particles.push(new Particle(p1.x - Math.cos(p1.angle)*15, p1.y - Math.sin(p1.angle)*15, 'blue'));
+                }
+            }
+            if (inputs.p1.shoot) fireBullet(p1);
+
+            // Oyuncu 2 Giriş Kontrolleri (Veya Bot AI)
+            if (gameMode === '2player') {
+                if (inputs.p2.left) p2.angle -= 0.05;
+                if (inputs.p2.right) p2.angle += 0.05;
+                if (inputs.p2.thrust) {
+                    p2.vx += Math.cos(p2.angle) * 0.15;
+                    p2.vy += Math.sin(p2.angle) * 0.15;
+                    if (Math.random() < 0.4) {
+                        particles.push(new Particle(p2.x - Math.cos(p2.angle)*15, p2.y - Math.sin(p2.angle)*15, 'red'));
+                    }
+                }
+                if (inputs.p2.shoot) fireBullet(p2);
+            } else {
+                updateBotAI();
+            }
+
+            p1.update();
+            p1.draw();
+
+            p2.update();
+            p2.draw();
+
+            // Gemilerin Birbiriyle Çarpışması
+            if (checkCollision(p1, p2)) {
+                playSound('hit');
+                createExplosion((p1.x + p2.x)/2, (p1.y + p2.y)/2, 'yellow', 5);
+                const tempVx = p1.vx;
+                const tempVy = p1.vy;
+                p1.vx = p2.vx * 1.2;
+                p1.vy = p2.vy * 1.2;
+                p2.vx = tempVx * 1.2;
+                p2.vy = tempVy * 1.2;
+            }
+
+            // Mermiler
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.update();
+                b.draw();
+
+                if (b.life <= 0 || b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+
+                if (b.ownerId === 2 && checkCollision(b, p1)) { 
+                    bullets.splice(i, 1);
+                    const destroyed = p1.takeDamage();
+                    if (destroyed) endGame(2); 
+                    continue;
+                }
+                if (b.ownerId === 1 && checkCollision(b, p2)) { 
+                    bullets.splice(i, 1);
+                    const destroyed = p2.takeDamage();
+                    if (destroyed) endGame(1); 
+                    continue;
+                }
+            }
+
+            // Güçlendiriciler
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                const pu = powerups[i];
+                pu.draw();
+
+                if (checkCollision(pu, p1)) {
+                    applyPowerUp(p1, pu.type);
+                    powerups.splice(i, 1);
+                    continue;
+                }
+                if (checkCollision(pu, p2)) {
+                    applyPowerUp(p2, pu.type);
+                    powerups.splice(i, 1);
+                    continue;
+                }
+            }
+
+            // Patlama Efekt Parçacıkları
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const part = particles[i];
+                part.update();
+                part.draw();
+                if (part.life <= 0) particles.splice(i, 1);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function applyPowerUp(ship, type) {
+            playSound('powerup');
+            createExplosion(ship.x, ship.y, 'yellow', 15);
+            if (type === 'shield') {
+                ship.shield = 400; 
+            } else if (type === 'triple') {
+                ship.tripleShot = 400; 
+            } else if (type === 'heal') {
+                ship.hp = Math.min(ship.maxHp, ship.hp + 1);
+                updateHearts(ship.id, ship.hp);
+            }
+        }
+
+        // Oyun Modu Seçimi
+        function setMode(mode) {
+            gameMode = mode;
+            const btn2p = document.getElementById('btn-mode-2p');
+            const btnBot = document.getElementById('btn-mode-bot');
+            const p2Label = document.getElementById('p2-label');
+            const p2Actions = document.getElementById('p2-action-buttons');
+
+            if (mode === '2player') {
+                btn2p.className = "p-3 rounded-xl border-2 border-cyan-500 bg-cyan-950/20 text-xs font-bold transition-all text-white";
+                btnBot.className = "p-3 rounded-xl border border-slate-700 bg-slate-800/40 text-xs font-bold transition-all text-slate-400";
+                p2Label.innerText = "KIRMIZI OYUNCU (BABA)";
+                p2Actions.classList.remove('invisible'); 
+            } else {
+                btnBot.className = "p-3 rounded-xl border-2 border-red-500 bg-red-950/20 text-xs font-bold transition-all text-white";
+                btn2p.className = "p-3 rounded-xl border border-slate-700 bg-slate-800/40 text-xs font-bold transition-all text-slate-400";
+                p2Label.innerText = "KIRMIZI OYUNCU (YAPAY ZEKA - BOT)";
+                p2Actions.classList.add('invisible'); 
+            }
+        }
+
+        // Oyunu Başlat
+        function startGame() {
+            initAudio();
+            document.getElementById('start-screen').classList.add('hidden');
+            initGameObjects();
+            gameRunning = true;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Oyunu Sonlandır
+        function endGame(winnerId) {
+            gameRunning = false;
+            const screen = document.getElementById('gameover-screen');
+            const winnerText = document.getElementById('winner-text');
+            const winnerBox = document.getElementById('winner-box');
+
+            if (winnerId === 1) {
+                p1Score++;
+                document.getElementById('p1-score').innerText = p1Score;
+                winnerText.innerText = "MAVİ KAZANDI!";
+                winnerText.className = "text-3xl font-extrabold mb-4 text-cyan-400 neon-text-blue";
+                winnerBox.className = "p-8 rounded-2xl border border-cyan-500/50 bg-slate-900/90 max-w-sm w-full neon-shadow-blue";
+            } else {
+                p2Score++;
+                document.getElementById('p2-score').innerText = p2Score;
+                if (gameMode === 'vsbot') {
+                    winnerText.innerText = "BOT KAZANDI!";
+                } else {
+                    winnerText.innerText = "KIRMIZI KAZANDI!";
+                }
+                winnerText.className = "text-3xl font-extrabold mb-4 text-red-500 neon-text-red";
+                winnerBox.className = "p-8 rounded-2xl border border-red-500/50 bg-slate-900/90 max-w-sm w-full neon-shadow-red";
+            }
+
+            screen.classList.remove('hidden');
+        }
+
+        // Yeniden Başlat
+        function restartGame() {
+            document.getElementById('gameover-screen').classList.add('hidden');
+            initGameObjects();
+            gameRunning = true;
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- QR KOD OLUŞTURMA İŞLEMLERİ ---
+        function generateQRCode() {
+            const area = document.getElementById('qrcode-area');
+            area.innerHTML = ""; // Öncekini temizle
+            
+            // Mevcut URL'i alarak QR koda çevir
+            const currentURL = window.location.href;
+
+            new QRCode(area, {
+                text: currentURL,
+                width: 150,
+                height: 150,
+                colorDark : "#0f172a",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.H
+            });
+
+            document.getElementById('qr-gen-modal').classList.remove('hidden');
+        }
+
+        function closeQRGen() {
+            document.getElementById('qr-gen-modal').classList.add('hidden');
+        }
+
+        // --- QR KOD OKUMA (SCANNER) İŞLEMLERİ ---
+        let html5QrcodeScanner = null;
+
+        function startQRScanner() {
+            document.getElementById('qr-scan-modal').classList.remove('hidden');
+            
+            // Kamera penceresi genişliğini ayarla
+            html5QrcodeScanner = new Html5Qrcode("scanner-view");
+            
+            const config = { fps: 10, qrbox: { width: 200, height: 200 } };
+            
+            html5QrcodeScanner.start(
+                { facingMode: "environment" }, 
+                config,
+                onScanSuccess,
+                onScanFailure
+            ).catch(err => {
+                console.warn("Kamera başlatılamadı:", err);
+                showToast("Kameraya erişilemedi! Lütfen izinlerinizi kontrol edin.");
+                stopQRScanner();
+            });
+        }
+
+        function onScanSuccess(decodedText, decodedResult) {
+            // Başarılı taramadan sonra linke git veya bildir
+            playSound('powerup');
+            showToast("QR Kod Başarıyla Okundu! Bağlantı açılıyor...");
+            stopQRScanner();
+            
+            setTimeout(() => {
+                window.location.href = decodedText;
+            }, 1000);
+        }
+
+        function onScanFailure(error) {
+            // Sessizce taramaya devam etsin
+        }
+
+        function stopQRScanner() {
+            if (html5QrcodeScanner) {
+                html5QrcodeScanner.stop().then(() => {
+                    document.getElementById('qr-scan-modal').classList.add('hidden');
+                }).catch(err => {
+                    document.getElementById('qr-scan-modal').classList.add('hidden');
+                });
+            } else {
+                document.getElementById('qr-scan-modal').classList.add('hidden');
+            }
+        }
+
+        window.onload = function() {
+            setupTouchControls();
+            setMode('2player'); // Başlangıç modu
+        };
+    </script>
+</body>
+</html>
+
+```
